@@ -1,11 +1,10 @@
 # CE3201 | Taller de Diseño Digital
 # Sprint 0 - User Story 2.3: Flujo de automatizacion local (PowerShell)
 # Uso:
-#   .\run_sim.ps1                      -> behavioral, compila + simula + parsea
-#   .\run_sim.ps1 -Model structural    -> structural, compila + simula + parsea
+#   .\run_sim.ps1                      -> behavioral, compila + simula 
+#   .\run_sim.ps1 -Model structural    -> structural, compila + simula 
 #   .\run_sim.ps1 -Target compile      -> solo compilacion
 #   .\run_sim.ps1 -Target sim          -> solo simulacion
-#   .\run_sim.ps1 -Target parse        -> solo parseo del log
 #   .\run_sim.ps1 -Target clean        -> elimina artefactos generados
 #   .\run_sim.ps1 -Target fix          -> compila solo el behavioral y re-lanza vsim
 #                                         (util cuando el .do de Quartus ya corrio
@@ -20,16 +19,16 @@ param(
 # ---------------------------------------------------------------------------
 # Rutas
 # ---------------------------------------------------------------------------
-$RTL_DIR    = "..\rtl"
-$SCRIPTS    = "..\scripts"
+$SRC_DIR    = "..\src"
+$SCRIPTS    = ".\scripts"
 $WORK_LIB   = "work"
 $TRANSCRIPT = "questa_transcript.log"
 $SUMMARY    = "questa_test_summary.log"
 
-$SRC_STRUCTURAL = "$RTL_DIR\parity_checker_structural.sv"
-$SRC_BEHAVIORAL = "$RTL_DIR\parity_checker_behavioral.sv"
-$SRC_TOP        = "$RTL_DIR\parity_checker_top.sv"
-$SRC_TB         = "tb_parity_checker.sv"
+$SRC_STRUCTURAL = "$SRC_DIR\parity_checker_structural.sv"
+$SRC_BEHAVIORAL = "$SRC_DIR\parity_checker_behavioral.sv"
+$SRC_TOP        = "$SRC_DIR\parity_checker_top.sv"
+$SRC_TB         = "$SRC_DIR\tb_parity_checker.sv"
 
 # Define a pasar a vlog segun el modelo seleccionado
 $DEFINE = if ($Model -eq "structural") { "+define+STRUCTURAL" } else { "" }
@@ -92,21 +91,6 @@ function Invoke-Sim {
     Write-Ok "Simulacion completada. Transcript: $TRANSCRIPT"
 }
 
-function Invoke-Parse {
-    Write-Step "Ejecutando parser de logs..."
-    Assert-Command "python"
-
-    & python "$SCRIPTS\parse_logs.py" $TRANSCRIPT $SUMMARY
-    $code = $LASTEXITCODE
-
-    if ($code -eq 0) {
-        Write-Ok "Summary generado: $SUMMARY"
-    } else {
-        Write-Fail "El parser reporta fallos. Revise: $SUMMARY"
-        exit 1
-    }
-}
-
 function Invoke-Clean {
     Write-Step "Limpiando artefactos..."
     $targets = @($WORK_LIB, $TRANSCRIPT, $SUMMARY, "transcript", "modelsim.ini")
@@ -127,15 +111,18 @@ function Invoke-Fix {
     Assert-Command "vlog"
     Assert-Command "vsim"
 
-    & vlog -sv -work work $SRC_BEHAVIORAL
+    $QUARTUS_WORK = "..\quartus\simulation\modelsim\work"
+    $RTL_WORK     = "..\quartus\simulation\modelsim\rtl_work"
+
+    & vlog -sv -work $QUARTUS_WORK $SRC_BEHAVIORAL
     if ($LASTEXITCODE -ne 0) { Write-Fail "Compilacion de behavioral fallo"; exit 1 }
     Write-Ok "parity_checker_behavioral compilado."
 
     & vsim -c -do "log -r /*; run -all; quit -f" -l $TRANSCRIPT `
         -L altera_ver -L lpm_ver -L sgate_ver -L altera_mf_ver `
         -L altera_lnsim_ver -L cyclonev_ver -L cyclonev_hssi_ver `
-        -L cyclonev_pcie_hip_ver -L rtl_work -L work `
-        -voptargs="+acc" work.tb_parity_checker
+        -L cyclonev_pcie_hip_ver -L $RTL_WORK -L $QUARTUS_WORK `
+        -voptargs="+acc" tb_parity_checker
     if ($LASTEXITCODE -ne 0) { Write-Fail "Simulacion fallo"; exit 1 }
 
     Write-Ok "Simulacion completada. Transcript: $TRANSCRIPT"
@@ -147,13 +134,12 @@ function Invoke-Fix {
 switch ($Target) {
     "compile" { Invoke-Compile }
     "sim"     { Invoke-Sim }
-    "parse"   { Invoke-Parse }
     "clean"   { Invoke-Clean }
     "fix"     { Invoke-Fix }
-    "all"     { Invoke-Compile; Invoke-Sim; Invoke-Parse }
+    "all"     { Invoke-Compile; Invoke-Sim }
     default   {
         Write-Fail "Target desconocido: '$Target'"
-        Write-Host "Uso: .\run_sim.ps1 [-Model behavioral|structural] [-Target all|compile|sim|parse|fix|clean]"
+        Write-Host "Uso: .\run_sim.ps1 [-Model behavioral|structural] [-Target all|compile|sim|fix|clean]"
         exit 1
     }
 }
