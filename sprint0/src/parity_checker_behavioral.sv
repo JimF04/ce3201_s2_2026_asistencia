@@ -6,8 +6,24 @@ module parity_checker_behavioral (
     output logic       error_odd,
     output logic       valid
 );
-    // TODO: Implemente el chequeo de paridad utilizando operadores lógicos.
-    
-    // TODO: Asegúrese de utilizar una única sentencia por línea.
-    
+
+    // -------------------------------------------------------------------------
+    // Grupo Par: data[2], data[0], p_even
+    // Paridad Par estricta: reduccion XOR del grupo debe ser 0.
+    // Si es 1 hay error de paridad -> error_even activo.
+    // -------------------------------------------------------------------------
+    assign error_even = ^{data[2], data[0], p_even};
+
+    // -------------------------------------------------------------------------
+    // Grupo Impar: data[3], data[1], p_odd
+    // Paridad Impar estricta: reduccion XOR del grupo debe ser 1.
+    // Si es 0 hay error de paridad -> error_odd activo.
+    // -------------------------------------------------------------------------
+    assign error_odd = ~(^{data[3], data[1], p_odd});
+
+    // -------------------------------------------------------------------------
+    // valid: se activa solo si ambos grupos cumplen su regla de paridad
+    // -------------------------------------------------------------------------
+    assign valid = ~error_even & ~error_odd;
+
 endmodule

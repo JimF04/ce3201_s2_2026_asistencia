@@ -1,0 +1,286 @@
+// CE3201 | Taller de Diseño Digital
+// Sprint 0 - User Story 2.3: Testbench Questa y Ejecución Local
+// Módulo: tb_parity_checker
+// Descripción: Valida ambos modelos (structural y behavioral) contra:
+//   - Condiciones de 2 estados (0/1)
+//   - Propagación de alta impedancia ('Z')
+//   - Valores indeterminados ('X')
+//
+// Salida: transcript compatible con parse_logs.py (US 2.4)
+// Formato de log: [PASS] / [FAIL] / [INFO] / [WARN]
+
+`timescale 1ns/1ps
+
+module tb_parity_checker;
+
+    // -------------------------------------------------------------------------
+    // DUT signals
+    // -------------------------------------------------------------------------
+    logic [3:0] data;
+    logic       p_even;
+    logic       p_odd;
+
+    // Structural outputs
+    logic s_error_even, s_error_odd, s_valid;
+
+    // Behavioral outputs
+    logic b_error_even, b_error_odd, b_valid;
+
+    // -------------------------------------------------------------------------
+    // DUT instantiation
+    // -------------------------------------------------------------------------
+    parity_checker_structural dut_structural (
+        .data       (data),
+        .p_even     (p_even),
+        .p_odd      (p_odd),
+        .error_even (s_error_even),
+        .error_odd  (s_error_odd),
+        .valid      (s_valid)
+    );
+
+    parity_checker_behavioral dut_behavioral (
+        .data       (data),
+        .p_even     (p_even),
+        .p_odd      (p_odd),
+        .error_even (b_error_even),
+        .error_odd  (b_error_odd),
+        .valid      (b_valid)
+    );
+
+    // -------------------------------------------------------------------------
+    // Test counters
+    // -------------------------------------------------------------------------
+    int total_tests;
+    int passed_tests;
+    int failed_tests;
+
+    // -------------------------------------------------------------------------
+    // Task: apply_and_check
+    // Aplica estímulos, espera propagación y verifica ambos modelos.
+    // exp_error_even / exp_error_odd / exp_valid: valores esperados (0 o 1).
+    // Usa tipo logic para admitir X/Z en entradas sin forzar chequeo inválido.
+    // -------------------------------------------------------------------------
+    task automatic apply_and_check(
+        input logic [3:0] t_data,
+        input logic       t_p_even,
+        input logic       t_p_odd,
+        input logic       exp_error_even,
+        input logic       exp_error_odd,
+        input logic       exp_valid,
+        input string      test_name
+    );
+        logic s_ee, s_eo, s_v;
+        logic b_ee, b_eo, b_v;
+        logic structural_ok, behavioral_ok;
+
+        data   = t_data;
+        p_even = t_p_even;
+        p_odd  = t_p_odd;
+        #10;
+
+        s_ee = s_error_even;
+        s_eo = s_error_odd;
+        s_v  = s_valid;
+        b_ee = b_error_even;
+        b_eo = b_error_odd;
+        b_v  = b_valid;
+
+        total_tests++;
+
+        // Para entradas con X/Z, solo verificamos consistencia entre modelos
+        if (^t_data === 1'bx || t_p_even === 1'bx || t_p_odd === 1'bx ||
+            ^t_data === 1'bz || t_p_even === 1'bz || t_p_odd === 1'bz) begin
+            if ((s_ee === b_ee) && (s_eo === b_eo) && (s_v === b_v)) begin
+                $display("[PASS] %s | Structural==Behavioral | data=%b p_even=%b p_odd=%b | ee=%b eo=%b v=%b",
+                    test_name, t_data, t_p_even, t_p_odd, s_ee, s_eo, s_v);
+                passed_tests++;
+            end else begin
+                $display("[FAIL] %s | Modelos divergen con entrada no-determinista | data=%b p_even=%b p_odd=%b",
+                    test_name, t_data, t_p_even, t_p_odd);
+                $display("[FAIL]   Structural: ee=%b eo=%b v=%b", s_ee, s_eo, s_v);
+                $display("[FAIL]   Behavioral: ee=%b eo=%b v=%b", b_ee, b_eo, b_v);
+                failed_tests++;
+            end
+        end else begin
+            structural_ok = (s_ee === exp_error_even) &&
+                            (s_eo === exp_error_odd)  &&
+                            (s_v  === exp_valid);
+
+            behavioral_ok = (b_ee === exp_error_even) &&
+                            (b_eo === exp_error_odd)  &&
+                            (b_v  === exp_valid);
+
+            if (structural_ok && behavioral_ok) begin
+                $display("[PASS] %s | data=%b p_even=%b p_odd=%b | ee=%b eo=%b v=%b",
+                    test_name, t_data, t_p_even, t_p_odd,
+                    exp_error_even, exp_error_odd, exp_valid);
+                passed_tests++;
+            end else begin
+                $display("[FAIL] %s | data=%b p_even=%b p_odd=%b",
+                    test_name, t_data, t_p_even, t_p_odd);
+                if (!structural_ok)
+                    $display("[FAIL]   Structural: ee=%b eo=%b v=%b (exp: ee=%b eo=%b v=%b)",
+                        s_ee, s_eo, s_v, exp_error_even, exp_error_odd, exp_valid);
+                if (!behavioral_ok)
+                    $display("[FAIL]   Behavioral: ee=%b eo=%b v=%b (exp: ee=%b eo=%b v=%b)",
+                        b_ee, b_eo, b_v, exp_error_even, exp_error_odd, exp_valid);
+                failed_tests++;
+            end
+        end
+    endtask
+
+    // -------------------------------------------------------------------------
+    // Main test sequence
+    // -------------------------------------------------------------------------
+    initial begin
+        total_tests  = 0;
+        passed_tests = 0;
+        failed_tests = 0;
+
+        $display("[INFO] ============================================================");
+        $display("[INFO] TB parity_checker - CE3201 Sprint 0");
+        $display("[INFO] ============================================================");
+
+        // =====================================================================
+        // SECCIÓN 1: Condiciones de 2 estados (lógica funcional completa)
+        // Grupo Par  {data[2], data[0], p_even}: error_even = XOR(los 3)
+        // Grupo Impar{data[3], data[1], p_odd }: error_odd  = ~XOR(los 3)
+        // =====================================================================
+        $display("[INFO] --- Seccion 1: Casos 2-estado ---");
+
+        // --- Casos donde AMBOS grupos son válidos (valid = 1) ---
+        // Par OK: d2=0,d0=0,pe=0 -> XOR=0 -> no error
+        // Impar OK: d3=0,d1=1,po=0 -> XOR=1 -> no error
+        apply_and_check(4'b0010, 1'b0, 1'b0, 1'b0, 1'b0, 1'b1,
+            "TC01_ambos_ok_a");
+
+        // Par OK: d2=1,d0=0,pe=1 -> XOR=0
+        // Impar OK: d3=1,d1=0,po=0 -> XOR=1
+        apply_and_check(4'b1100, 1'b1, 1'b0, 1'b0, 1'b0, 1'b1,
+            "TC02_ambos_ok_b");
+
+        // Par OK: d2=1,d0=1,pe=0 -> XOR=0
+        // Impar OK: d3=1,d1=1,po=1 -> XOR=1
+        apply_and_check(4'b1111, 1'b0, 1'b1, 1'b0, 1'b0, 1'b1,
+            "TC03_ambos_ok_c");
+
+        // Par OK: d2=1,d0=0,pe=1 -> XOR=0
+        // Impar OK: d3=0,d1=0,po=1 -> XOR=1
+        apply_and_check(4'b0100, 1'b1, 1'b1, 1'b0, 1'b0, 1'b1,
+            "TC04_ambos_ok_d");
+
+        // --- Casos donde solo Grupo Par falla ---
+        // Par FALLA: d2=0,d0=0,pe=1 -> XOR=1 -> error
+        // Impar OK: d3=0,d1=1,po=0 -> XOR=1
+        apply_and_check(4'b0010, 1'b1, 1'b0, 1'b1, 1'b0, 1'b0,
+            "TC05_error_even_only_a");
+
+        // Par FALLA: d2=1,d0=0,pe=0 -> XOR=1 -> error
+        // Impar OK: d3=0,d1=1,po=0 -> XOR=1
+        apply_and_check(4'b0110, 1'b0, 1'b0, 1'b1, 1'b0, 1'b0,
+            "TC06_error_even_only_b");
+
+        // --- Casos donde solo Grupo Impar falla ---
+        // Par OK: d2=0,d0=0,pe=0 -> XOR=0
+        // Impar FALLA: d3=0,d1=0,po=0 -> XOR=0 -> error (necesita 1)
+        apply_and_check(4'b0000, 1'b0, 1'b0, 1'b0, 1'b1, 1'b0,
+            "TC07_error_odd_only_a");
+
+        // Par OK: d2=0,d0=0,pe=0 -> XOR=0
+        // Impar OK: d3=1,d1=0,po=0 -> XOR=1
+        apply_and_check(4'b1000, 1'b0, 1'b0, 1'b0, 1'b0, 1'b1,
+            "TC08_ambos_ok_d3_solo");
+
+        // Impar FALLA explícito: d3=0,d1=1,po=1 -> XOR=0 -> error
+        // Par OK: d2=0,d0=0,pe=0
+        apply_and_check(4'b0010, 1'b0, 1'b1, 1'b0, 1'b1, 1'b0,
+            "TC09_error_odd_only_b");
+
+        // --- Casos donde AMBOS grupos fallan ---
+        // Par FALLA: d2=0,d0=1,pe=0 -> XOR=1
+        // Impar FALLA: d3=0,d1=0,po=0 -> XOR=0
+        apply_and_check(4'b0001, 1'b0, 1'b0, 1'b1, 1'b1, 1'b0,
+            "TC10_ambos_error_a");
+
+        // Par FALLA: d2=1,d0=0,pe=0 -> XOR=1
+        // Impar FALLA: d3=1,d1=0,po=1 -> XOR=0
+        apply_and_check(4'b1100, 1'b0, 1'b1, 1'b1, 1'b1, 1'b0,
+            "TC11_ambos_error_b");
+
+        // --- Barrido de casos complementarios clave ---
+        // data=4'b1111, p_even=0, p_odd=0
+        // Par: d2=1,d0=1,pe=0 -> XOR=0 -> OK
+        // Impar: d3=1,d1=1,po=0 -> XOR=0 -> FALLA
+        apply_and_check(4'b1111, 1'b0, 1'b0, 1'b0, 1'b1, 1'b0,
+            "TC12_all_ones_p0_p0");
+
+        // data=4'b0000, p_even=0, p_odd=1
+        // Par: 0,0,0 -> XOR=0 -> OK
+        // Impar: 0,0,1 -> XOR=1 -> OK
+        apply_and_check(4'b0000, 1'b0, 1'b1, 1'b0, 1'b0, 1'b1,
+            "TC13_all_zeros_valid");
+
+        // data=4'b1010, p_even=0, p_odd=1
+        // Par: d2=0,d0=0,pe=0 -> XOR=0 -> OK
+        // Impar: d3=1,d1=1,po=1 -> XOR=1 -> OK
+        apply_and_check(4'b1010, 1'b0, 1'b1, 1'b0, 1'b0, 1'b1,
+            "TC14_alternating_valid");
+
+        // data=4'b0101, p_even=0, p_odd=0
+        // Par: d2=1,d0=1,pe=0 -> XOR=0 -> OK
+        // Impar: d3=0,d1=0,po=0 -> XOR=0 -> FALLA
+        apply_and_check(4'b0101, 1'b0, 1'b0, 1'b0, 1'b1, 1'b0,
+            "TC15_alternating_odd_error");
+
+        // =====================================================================
+        // SECCIÓN 2: Propagación de Alta Impedancia ('Z')
+        // Nota: En lógica combinacional, Z en la entrada produce X en la salida.
+        //       Verificamos consistencia entre modelos.
+        // =====================================================================
+        $display("[INFO] --- Seccion 2: Alta impedancia (Z) ---");
+
+        apply_and_check(4'bzzzz, 1'b0, 1'b0, 1'bx, 1'bx, 1'bx,
+            "TC16_data_all_Z");
+
+        apply_and_check(4'b0000, 1'bz, 1'b1, 1'bx, 1'bx, 1'bx,
+            "TC17_p_even_Z");
+
+        apply_and_check(4'b1010, 1'b0, 1'bz, 1'bx, 1'bx, 1'bx,
+            "TC18_p_odd_Z");
+
+        apply_and_check(4'b0z10, 1'b0, 1'b1, 1'bx, 1'bx, 1'bx,
+            "TC19_partial_data_Z");
+
+        // =====================================================================
+        // SECCIÓN 3: Valores Indeterminados ('X')
+        // =====================================================================
+        $display("[INFO] --- Seccion 3: Valores indeterminados (X) ---");
+
+        apply_and_check(4'bxxxx, 1'b0, 1'b0, 1'bx, 1'bx, 1'bx,
+            "TC20_data_all_X");
+
+        apply_and_check(4'b0000, 1'bx, 1'b1, 1'bx, 1'bx, 1'bx,
+            "TC21_p_even_X");
+
+        apply_and_check(4'b1010, 1'b0, 1'bx, 1'bx, 1'bx, 1'bx,
+            "TC22_p_odd_X");
+
+        apply_and_check(4'b0x10, 1'bx, 1'b1, 1'bx, 1'bx, 1'bx,
+            "TC23_mixed_X");
+
+        // =====================================================================
+        // RESUMEN FINAL
+        // =====================================================================
+        $display("[INFO] ============================================================");
+        $display("[INFO] RESUMEN: %0d/%0d pruebas pasaron, %0d fallaron",
+            passed_tests, total_tests, failed_tests);
+        if (failed_tests == 0)
+            $display("[INFO] RESULTADO FINAL: TODOS LOS TESTS PASARON");
+        else
+            $display("[INFO] RESULTADO FINAL: HAY FALLOS - REVISAR");
+        $display("[INFO] ============================================================");
+
+        $finish;
+    end
+
+endmodule
