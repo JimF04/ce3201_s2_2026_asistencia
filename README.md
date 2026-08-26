@@ -2,6 +2,8 @@
 
 Repositorio base para los sprints del curso CE-3201 Taller de Diseño Digital. Este repositorio centraliza el código fuente, la documentación y los flujos de integración continua (CI) organizados modularmente por sprints (`sprint0`, `sprint1`, etc.).
 
+Integrante (Asistencia): Jimmy Feng Feng 2023060347
+
 ## Estructura General del Repositorio
 
 * `.devcontainer/`: Configuración del entorno aislado para Verilator y Cocotb.
